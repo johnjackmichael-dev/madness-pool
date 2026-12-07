@@ -1,60 +1,69 @@
-# Madness Pool — March Madness ATS Pick'em
+# Sharp or Square: Bowl Season 2026-27 ATS Pick'em
 
-## Quick Deploy to Vercel
+One pick per bowl game: either team against the spread, the over, or the under.
+48 games are loaded (37 bowls plus the 11 College Football Playoff games).
 
-### Prerequisites
-- Node.js 18+ installed
-- A Vercel account (vercel.com)
-- Git installed
+## Files changed from the March Madness version
 
-### Step-by-step
+| File | Status | What it does |
+| --- | --- | --- |
+| `src/App.jsx` | replaced | The whole site, rebuilt around bowl games instead of tournament rounds |
+| `src/bowls.js` | new | Every bowl game: ESPN game ID, teams, logos, kickoff, opening line |
+| `src/styles.js` | new | The site's styles (moved out of App.jsx) |
+| `api/sync.js` | new | Pulls lines and final scores from ESPN and locks lines at midnight |
+| `api/storage.js` | updated | Same as before, plus reading several keys in one request |
+| `vercel.json` | updated | Adds the nightly job that locks lines |
+| `index.html` | updated | Page title and football icon |
 
-1. **Create a GitHub repo**
-   - Go to github.com/new
-   - Name it `madness-pool`
-   - Make it private
-   - Don't initialize with README (we have one)
+`package.json`, `vite.config.js` and `src/main.jsx` are unchanged.
 
-2. **Push this code to GitHub**
-   ```bash
-   cd madness-pool
-   git init
-   git add .
-   git commit -m "Initial commit"
-   git branch -M main
-   git remote add origin https://github.com/YOUR_USERNAME/madness-pool.git
-   git push -u origin main
-   ```
+## Right after a fresh deploy
 
-3. **Deploy on Vercel**
-   - Go to vercel.com/new
-   - Import your `madness-pool` repo
-   - Vercel will auto-detect Vite — just click Deploy
-   - Wait for build to complete
+1. Open the site and log in as `commissioner` with the password you want. The first person to log in with that username claims it, so do this before sharing the link.
+2. Go to COMMISH and press **PULL LINES & SCORES NOW**. The badge should turn to CONNECTED.
+3. Share the link. Everyone creates a new account. Last season's accounts are not carried over.
 
-4. **Add Vercel KV (Redis database)**
-   - In your Vercel project dashboard, go to **Storage** tab
-   - Click **Create Database** → select **KV (Redis)**
-   - Name it `madness-pool-kv`
-   - Click **Create**
-   - It will auto-connect environment variables to your project
+## How accounts were cleared
 
-5. **Redeploy**
-   - After adding KV, go to **Deployments** tab
-   - Click the three dots on latest deployment → **Redeploy**
-   - This picks up the new KV environment variables
+This season stores everything under a new name (`bowl26`) in the database. The site starts empty: no players, no picks, no chat. March Madness data is left untouched in the database and is simply not used.
 
-6. **You're live!**
-   - Your site is now at `madness-pool.vercel.app` (or your custom domain)
-   - Log in as `commissioner` with any password to set up games
-   - Share the URL with your pool members
+## How lines work
 
-### Custom Domain (optional)
-- In Vercel project → Settings → Domains
-- Add your custom domain and follow DNS instructions
+- Source: ESPN's public scoreboard feed, which carries DraftKings odds.
+- A game's line keeps updating until **12:00 AM Pacific on the day of the game**. The first pull after that moment locks it. A locked line never changes.
+- A nightly Vercel job (`vercel.json`, 08:00 UTC, which is midnight Pacific) does the locking pull. On the free Vercel plan it can run up to 59 minutes late, so the locked line is the DraftKings line from between 12:00 and 1:00 AM Pacific.
+- Backup: any visit to the site also triggers a pull (at most once every 5 minutes, once a minute while games are live). If the nightly job ever misses, the first pull that morning locks the last line captured before midnight.
+- The commissioner can pull on demand with **PULL LINES & SCORES NOW**, and can type in any line by hand. A hand entered line is final and beats the feed.
 
-### How the data works
-- All data stored in Vercel KV (Redis)
-- Shared across all users in real-time
-- Persists between sessions
-- Free tier supports up to 30,000 requests/month (plenty for a 20-person pool)
+To lock on Eastern time instead, change `POOL_TZ` to `America/New_York` in both `src/App.jsx` and `api/sync.js`, and change the schedule in `vercel.json` to `0 5 * * *`.
+
+## How picks and scoring work
+
+- Picks lock at each game's kickoff. All times on the site are Pacific.
+- Before kickoff, each option shows a faded bar and a percentage: the share of the pool's picks on that game that are on that option. It never shows who picked what.
+- After kickoff, everyone's picks for that game show up on THE BOARD (grid, by game, or by player). The commissioner sees every game on the board, including ones that have not kicked off.
+- When ESPN marks a game final, the site grades it against the locked line: 1 point for a win, 0.5 for a push, 0 for a loss.
+- A game with no pick counts as zero and makes that player ineligible for last place money.
+
+## Money
+
+- Buy-in is $30 (`PAYOUT_INFO.buyIn` in `src/App.jsx`).
+- 3rd place gets the buy-in back. The rest of the pot splits 55% to 1st, 25% to 2nd, 20% to last.
+- COMMISH > PAYMENTS tracks who has paid, with a note per player and running totals. Players cannot see that tab.
+
+## Commissioner tools
+
+- **LINES & SCORES:** pull from ESPN, set a line by hand, enter a final score by hand, set who covered and whether the over or under hit, or exclude a game (for a canceled game, or one you do not want to count).
+- **PAYMENTS:** mark players paid or not paid.
+- **USERS:** reset a player's password, remove a player.
+- **EDIT PICKS:** change any player's pick.
+- **RESET:** wipe players, picks, payments and chat.
+
+## Playoff games
+
+The quarterfinals, semifinals, and title game show as TBD. As ESPN fills in the teams and DraftKings posts a line, the games open for picks on their own.
+
+## Hosting notes (unchanged)
+
+- Vite + React front end, Vercel serverless functions in `api/`, data in Upstash Redis through `@upstash/redis`.
+- The database connected for March Madness keeps working. No new setup is needed.
