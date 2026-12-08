@@ -1,4 +1,4 @@
-// 2026-27 bowl season: every bowl and College Football Playoff game (48 total).
+// 2026-27 bowl season: every bowl and College Football Playoff game (48), plus the Army-Navy Game.
 //
 // This is the built-in baseline schedule. Game IDs and team IDs are ESPN's, so
 // the site can match each game to ESPN's feed for lines, scores and logos.
@@ -20,6 +20,7 @@ const TBD = [null, "TBD", "TBD", 0];
 
 const RAW = [
   ["401874421", "2026-12-12T17:00Z", "Celebration Bowl", "ABC", "Mercedes-Benz Stadium, Atlanta", 1, [2504, "Prairie View A&M", "PV", 0], [2569, "South Carolina State", "SCST", 0], null, null],
+  ["401862844", "2026-12-12T20:00Z", "Army-Navy Game", "CBS", "MetLife Stadium, East Rutherford", 1, [2426, "Navy", "NAVY", 0], [349, "Army", "ARMY", 0], 1.5, 37.5],
   ["401874403", "2026-12-15T22:30Z", "Salute to Veterans Bowl", "ESPN", "Cramton Bowl, Montgomery", 1, [338, "Kennesaw State", "KENN", 0], [202, "Tulsa", "TLSA", 0], -7, 53.5],
   ["401874404", "2026-12-16T02:00Z", "Frisco Football Classic", "ESPN", "Ford Center at The Star, Frisco", 1, [2084, "Buffalo", "BUFF", 0], [249, "North Texas", "UNT", 0], -11.5, 58.5],
   ["401932016", "2026-12-17T00:30Z", "San Juan Bowl", "CBSSN", "Hiram Bithorn Stadium, San Juan", 1, [6, "South Alabama", "USA", 0], [278, "Fresno State", "FRES", 0], -6, 55.5],
@@ -96,7 +97,7 @@ export const BASELINE_LINES_AS_OF = "Dec 7, 2026";
 // Where the primary is black (Army, App State, UCF, Cincinnati, Iowa, Wake Forest) the
 // team's second color is used instead, since a faded black bar just looks gray.
 export const TEAM_COLORS = {
-  2: "002b5c", 6: "00205b", 9: "ffc627", 12: "cc0033", 21: "a6192e", 24: "8c1515",
+  2426: "00225b", 2: "002b5c", 6: "00205b", 9: "ffc627", 12: "cc0033", 21: "a6192e", 24: "8c1515",
   26: "2774ae", 30: "9d2235", 41: "0c2340", 48: "00539f", 55: "cc0000", 57: "0021a5",
   61: "ba0c2f", 66: "ae192d", 68: "0033a0", 77: "492f92", 84: "970310", 87: "062340",
   96: "0033a0", 97: "c9001f", 99: "461d76", 135: "5e0a2f", 142: "f1b82d", 145: "13294b",
