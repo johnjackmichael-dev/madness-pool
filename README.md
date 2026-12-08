@@ -1,7 +1,7 @@
 # Sharp or Square: Bowl Season 2026-27 ATS Pick'em
 
 One pick per bowl game: either team against the spread, the over, or the under.
-48 games are loaded (37 bowls plus the 11 College Football Playoff games).
+49 games are loaded: 37 bowls, the 11 College Football Playoff games, and the Army-Navy Game (Dec 12).
 
 ## Files changed from the March Madness version
 
@@ -29,7 +29,7 @@ This season stores everything under a new name (`bowl26`) in the database. The s
 
 ## How lines work
 
-- Source: ESPN's public scoreboard feed, which carries DraftKings odds.
+- Source: ESPN's public scoreboard feed, which carries DraftKings odds. Army-Navy is a regular season game, so `api/sync.js` pulls it from a second feed listed in `EXTRA_FEEDS`. Add another non-bowl game the same way: one row in `src/bowls.js`, one entry in `EXTRA_FEEDS`.
 - A game's line keeps updating until **12:00 AM Pacific on the day of the game**. The first pull after that moment locks it. A locked line never changes.
 - A nightly Vercel job (`vercel.json`, 08:00 UTC, which is midnight Pacific) does the locking pull. On the free Vercel plan it can run up to 59 minutes late, so the locked line is the DraftKings line from between 12:00 and 1:00 AM Pacific.
 - Backup: any visit to the site also triggers a pull (at most once every 5 minutes, once a minute while games are live). If the nightly job ever misses, the first pull that morning locks the last line captured before midnight.
