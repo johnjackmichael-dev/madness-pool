@@ -290,26 +290,34 @@ select.inp{cursor:pointer;appearance:none;background-image:url("data:image/svg+x
 .gm{padding:16px 16px 14px}
 .opt{position:relative;display:flex;align-items:center;gap:10px;width:100%;min-height:50px;padding:8px 12px;margin-bottom:6px;border-radius:8px;border:1px solid var(--bdr);background:var(--bg);color:var(--t1);font-family:var(--fd);text-align:left;cursor:pointer;overflow:hidden;transition:border-color .15s,box-shadow .15s,background .15s}
 .opt>*{position:relative;z-index:1}
-.opt .opt-bar{position:absolute;z-index:0;left:0;top:0;bottom:0;background:rgba(15,27,45,.075);transition:width .5s ease}
-.opt:hover:not(:disabled){border-color:var(--navy);box-shadow:0 2px 8px rgba(15,27,45,.08)}
+.opt .opt-bar{position:absolute;z-index:0;left:0;top:0;bottom:0;background:rgba(var(--tc),.24);transition:width .5s ease,background .2s ease}
+.opt:hover:not(:disabled){border-color:rgb(var(--tc));box-shadow:0 2px 8px rgba(var(--tc),.14)}
 .opt:focus-visible{outline:2px solid var(--blu);outline-offset:2px}
 .opt:disabled{cursor:default}
-.opt.on{background:var(--navy);border-color:var(--navy);color:#fff}
-.opt.on .opt-bar{background:rgba(255,255,255,.14)}
+/* Your pick: the team's color at full strength on the border, a stronger bar, and a check mark. */
+.opt.on{background:rgba(var(--tc),.07);border-color:rgb(var(--tc));box-shadow:inset 0 0 0 1px rgb(var(--tc)),0 3px 12px rgba(var(--tc),.22);animation:pkFlash .3s ease}
+.opt.on .opt-bar{background:rgba(var(--tc),.42)}
+.opt.on .gm-rk,.opt.on .gm-home-tag{color:var(--t2)}
+/* The options you did not pick fade back so your pick stands out. */
+.opt.off .opt-bar{background:rgba(var(--tc),.11)}
+.opt.off{color:var(--t3)}
+.opt.off img{opacity:.75}
 .opt-nm{flex:1;min-width:0;display:flex;align-items:baseline;gap:6px;font-weight:700;font-size:16px}
+.opt.on .opt-nm{font-weight:800}
 .opt-tn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .opt-ln{font-family:var(--fm);font-weight:700;font-size:15px;text-align:right;flex-shrink:0}
 .opt-sc{font-family:var(--fm);font-weight:800;font-size:18px;min-width:28px;text-align:right;flex-shrink:0}
 .opt-sc.dim{font-weight:600;opacity:.6}
-.opt-pct{font-family:var(--fm);font-size:11px;font-weight:600;color:var(--t3);min-width:34px;text-align:right;flex-shrink:0}
+.opt-pct{font-family:var(--fm);font-size:11px;font-weight:700;color:var(--t2);min-width:34px;text-align:right;flex-shrink:0}
+.opt.off .opt-pct{color:var(--t4);font-weight:600}
 .opt-res{font-weight:900;color:var(--g);flex-shrink:0}
-.opt.on .opt-pct,.opt.on .gm-rk,.opt.on .gm-home-tag{color:rgba(255,255,255,.65)}
-.opt.on .opt-res{color:var(--g2)}
+.opt-chk{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:rgb(var(--tc));color:var(--tk);font-size:12px;font-weight:900;flex-shrink:0}
 .opt.tot{min-height:44px;margin-bottom:0}
 .opt.tot .opt-nm{font-family:var(--fm);font-size:13px;font-weight:600}
+.opt.tot .opt-bar{background:rgba(var(--tc),.09)}
+.opt.tot.on .opt-bar{background:rgba(var(--tc),.2)}
+.opt.tot.off .opt-bar{background:rgba(var(--tc),.05)}
 .opt-2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.opt.w:not(.on){border-color:rgba(22,163,74,.5)}
-.opt.w:not(.on) .opt-bar{background:rgba(22,163,74,.13)}
 .opt.l:not(.on){color:var(--t4)}
 .gm.lk .opt:not(.on){background:var(--bg)}
 .gm-foot{margin-top:10px}

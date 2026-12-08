@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { BOWLS } from "./bowls.js";
+import { BOWLS, TEAM_COLORS } from "./bowls.js";
 import { css } from "./styles.js";
 
 // ─── Season settings ─────────────────────────────────────────────────────────
@@ -400,20 +400,40 @@ function tallyPicks(allPicks) {
   return t;
 }
 
+// Team colors for the pick-share bars. Returns "r, g, b" plus whether the color is light.
+const NEUTRAL_RGB = "15, 27, 45"; // navy, used for over / under and for any team without a listed color
+function teamRgb(t) {
+  const hex = t && t.id ? TEAM_COLORS[t.id] : null;
+  if (!hex || !/^[0-9a-f]{6}$/i.test(hex)) return { rgb: NEUTRAL_RGB, light: false };
+  const r = parseInt(hex.slice(0, 2), 16), g = parseInt(hex.slice(2, 4), 16), b = parseInt(hex.slice(4, 6), 16);
+  return { rgb: `${r}, ${g}, ${b}`, light: (0.299 * r + 0.587 * g + 0.114 * b) > 165 };
+}
+// Share of picks within the pair: the two teams split the spread picks, over and under split the total picks.
+function pairShare(tally, side) {
+  if (!tally) return { n: 0, pct: 0 };
+  const [a, b] = side === "away" || side === "home" ? ["away", "home"] : ["over", "under"];
+  const n = (tally[a] || 0) + (tally[b] || 0);
+  if (!n) return { n: 0, pct: 0 };
+  const first = Math.round(((tally[a] || 0) / n) * 100);
+  return { n, pct: side === a ? first : 100 - first }; // the pair always adds up to 100
+}
+
 function PickOption({ g, side, pick, onPick, started, tally }) {
   const isTeam = side === "away" || side === "home";
   const t = isTeam ? g[side] : null;
-  const n = tally ? tally.n : 0;
-  const share = n ? Math.round(((tally[side] || 0) / n) * 100) : 0;
+  const { n, pct: share } = pairShare(tally, side);
   const res = g.results ? g.results[side] : null;
   const score = side === "away" ? g.awayScore : g.homeScore;
   const open = inPool(g) && !started && sideOpen(g, side);
   const line = side === "away" ? fmtSpread(isNum(g.spread) ? -g.spread : null) : side === "home" ? fmtSpread(g.spread) : "";
+  const tc = isTeam ? teamRgb(t) : { rgb: NEUTRAL_RGB, light: false };
+  const mine = pick === side;
   return (
     <button
-      className={cn("opt", !isTeam && "tot", pick === side && "on", res === "win" && "w", res === "loss" && "l", res === "push" && "p")}
+      className={cn("opt", !isTeam && "tot", mine && "on", pick && !mine && "off", res === "win" && "w", res === "loss" && "l", res === "push" && "p")}
+      style={{ "--tc": tc.rgb, "--tk": tc.light ? "#0f1b2d" : "#fff" }}
       onClick={() => onPick(g, side)} disabled={!open}
-      aria-pressed={pick === side} aria-label={`${pickLabel(g, side)}${n ? `, ${share}% of picks` : ""}`}>
+      aria-pressed={mine} aria-label={`${pickLabel(g, side)}${n ? `, ${share}% of ${isTeam ? "spread" : "total"} picks` : ""}${mine ? ", your pick" : ""}`}>
       <span className="opt-bar" style={{ width: `${share}%` }} />
       {isTeam
         ? <>
@@ -424,6 +444,7 @@ function PickOption({ g, side, pick, onPick, started, tally }) {
           </>
         : <span className="opt-nm">{pickLabel(g, side)}</span>}
       {res === "win" && <span className="opt-res">{"✓"}</span>}
+      {mine && <span className="opt-chk" title="Your pick">{"✓"}</span>}
       {n > 0 && <span className="opt-pct">{share}%</span>}
     </button>
   );
@@ -458,7 +479,7 @@ function GameCard({ g, pick, onPick, now, tally }) {
       <div className="gm-foot">
         <span className="gm-tags">
           {g.excluded ? <span className="ln-tag ln-none">NOT PART OF THE POOL</span> : started ? <span className="ln-tag ln-none">{status}</span> : <LineTag g={g} now={now} />}
-          {ready && !g.excluded && <span className="gm-ct">{n === 0 ? "No picks in yet" : `${n} pick${n > 1 ? "s" : ""} in`}</span>}
+          {ready && !g.excluded && <span className="gm-ct">{n === 0 ? "No picks in yet" : `${n} pick${n > 1 ? "s" : ""} in: ${tally.away + tally.home} spread, ${tally.over + tally.under} total`}</span>}
         </span>
         <span className="gm-when">{g.venue}</span>
       </div>
@@ -496,7 +517,7 @@ function MakePicks({ games, myPicks, allPicks, onPick, saveState, now }) {
     <div className="info">
       <strong>One pick per game:</strong> a team against the spread, the over, or the under. Tap a pick to save it, tap it again to clear it. Picks lock at kickoff.
       {moving && <> <strong>Lines can still move</strong> until 12:00 AM Pacific on game day. Your pick is graded against the final line.</>}
-      {" "}The shaded bar and percentage on each option show how the pool is leaning so far. Who picked what stays hidden until kickoff.
+      {" "}The shaded bars show how the pool is leaning so far: each team's bar, in its own color, is its share of the spread picks, and the over and under bars split the total picks. Who picked what stays hidden until kickoff.
     </div>
 
     <div className="flt">
