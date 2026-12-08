@@ -40,7 +40,7 @@ To lock on Eastern time instead, change `POOL_TZ` to `America/New_York` in both 
 ## How picks and scoring work
 
 - Picks lock at each game's kickoff. All times on the site are Pacific.
-- Before kickoff, each option shows a faded bar and a percentage: the share of the pool's picks on that game that are on that option. It never shows who picked what.
+- Before kickoff, each option shows a faded bar and a percentage. The two team bars are tinted in each team's color and split the spread picks between them (70% and 30%, for example). The over and under bars split the total picks the same way. Your own pick gets a stronger bar, a colored border and a check mark, and the other options fade back. It never shows who picked what. Team colors live in `TEAM_COLORS` in `src/bowls.js`.
 - After kickoff, everyone's picks for that game show up on THE BOARD (grid, by game, or by player). The commissioner sees every game on the board, including ones that have not kicked off.
 - When ESPN marks a game final, the site grades it against the locked line: 1 point for a win, 0.5 for a push, 0 for a loss.
 - A game with no pick counts as zero and makes that player ineligible for last place money.
