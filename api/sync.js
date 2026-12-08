@@ -26,6 +26,15 @@ const POOL_TZ = 'America/Los_Angeles';
 const ESPN_URL =
   'https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=2026&seasontype=3&limit=200';
 
+// Games that are in the pool but are not postseason games, so they are missing from the
+// feed above. Each entry is the ESPN scoreboard for that day plus the game IDs to keep from it.
+const EXTRA_FEEDS = [
+  { // Army-Navy Game, Dec 12, 2026
+    url: 'https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates=20261212&groups=80&limit=200',
+    ids: ['401862844'],
+  },
+];
+
 const MIN = 60 * 1000;
 const IDLE_THROTTLE = 5 * MIN; // nothing going on: pull at most every 5 minutes
 const BUSY_THROTTLE = 1 * MIN; // game in progress or a line waiting to lock
@@ -175,11 +184,11 @@ function busy(games, now) {
   });
 }
 
-async function fetchEspn() {
+async function fetchFeed(url) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 8000);
   try {
-    const r = await fetch(ESPN_URL, { signal: ctrl.signal, headers: { accept: 'application/json' } });
+    const r = await fetch(url, { signal: ctrl.signal, headers: { accept: 'application/json' } });
     if (!r.ok) throw new Error(`ESPN responded ${r.status}`);
     const j = await r.json();
     if (!j || !Array.isArray(j.events)) throw new Error('ESPN response had no events');
@@ -187,6 +196,26 @@ async function fetchEspn() {
   } finally {
     clearTimeout(timer);
   }
+}
+
+// The postseason feed must load. The extra feeds are best effort: if one fails,
+// the games it covers simply keep whatever was stored for them last time.
+async function fetchEspn() {
+  const [main, ...extras] = await Promise.allSettled([
+    fetchFeed(ESPN_URL),
+    ...EXTRA_FEEDS.map(f => fetchFeed(f.url)),
+  ]);
+  if (main.status !== 'fulfilled') throw main.reason;
+  const events = [...main.value];
+  const seen = new Set(events.map(e => String(e.id)));
+  extras.forEach((res, i) => {
+    if (res.status !== 'fulfilled') { console.error('Extra feed failed:', res.reason); return; }
+    for (const e of res.value) {
+      const id = String(e.id);
+      if (EXTRA_FEEDS[i].ids.includes(id) && !seen.has(id)) { events.push(e); seen.add(id); }
+    }
+  });
+  return events;
 }
 
 export default async function handler(req, res) {
