@@ -44,6 +44,10 @@ To lock on Eastern time instead, change `POOL_TZ` to `America/New_York` in both 
 - After kickoff, everyone's picks for that game show up on THE BOARD (grid, by game, or by player). The commissioner sees every game on the board, including ones that have not kicked off.
 - When ESPN marks a game final, the site grades it against the locked line: 1 point for a win, 0.5 for a push, 0 for a loss.
 - A game with no pick counts as zero and makes that player ineligible for last place money.
+- Only games listed in `src/bowls.js` are in the pool. ESPN's postseason feed also carries FCS playoff games, and the site ignores those.
+- Every pick is saved with the time it was made and the line showing at that moment. The commissioner sees both under COMMISH > EDIT PICKS, which settles any "what line did I bet" dispute. Picks made before Dec 18, 2026 have no recorded time.
+- **Count missed picks as a loss** (a button on each game under COMMISH > LINES & SCORES): anyone with no pick on that game gets a loss instead of a missed game, so they stay eligible for last place. It was used for the Celebration Bowl (Dec 12), where it was unclear whether the game counted.
+- For a disputed line, the Spread result menu on a game has **Both teams win (line dispute)**: everyone who took either team gets the win, and over and under are graded as usual. It was used for Kennesaw State vs Tulsa (Dec 15), where the line moved from 6.5 to 4 before it locked.
 
 ## Money
 
