@@ -574,6 +574,10 @@ function MakePicks({ games, myPicks, allPicks, onPick, saveState, now }) {
 }
 
 // ─── The Board (everyone's picks, visible once a game kicks off) ─────────────
+// Helpers for the all-games grid: mark where a new game day starts.
+const newDay = (list, i) => i === 0 || list[i - 1].day !== list[i].day;
+function fmtDayTiny(key) { const [, m, d] = key.split("-").map(Number); return `${m}/${d}`; }
+
 function scoreOf(picks, games) {
   let w = 0, l = 0, p = 0;
   for (const g of games) { const pk = (picks || {})[g.id]; const r = autoLoss(g, pk) ? "loss" : pk && g.results ? g.results[pk] : null; if (r === "win") w++; else if (r === "loss") l++; else if (r === "push") p++; }
@@ -592,11 +596,19 @@ function ViewPicks({ allPicks, users, games, now, currentUser }) {
   // Players only see games that have kicked off. The commissioner sees every game.
   const visible = isCom ? pool : pool.filter(g => hasStarted(g, now));
   const days = groupByDay(visible);
-  const startedDays = groupByDay(pool.filter(g => hasStarted(g, now)));
-  const [selDay, setSelDay] = useState(null);
-  const fallback = isCom ? (startedDays[startedDays.length - 1] || days[0]) : days[days.length - 1];
-  const day = days.find(d => d.day === selDay) || fallback;
-  const hiddenToday = day ? pool.filter(g => g.day === day.day && !hasStarted(g, now)).length : 0;
+  // "All games" is the default view. Picking a day in the menu filters down to that day.
+  const [selDay, setSelDay] = useState("all");
+  const isAll = !days.some(d => d.day === selDay);
+  const day = isAll ? { day: "all", games: visible } : days.find(d => d.day === selDay);
+  const hiddenToday = pool.filter(g => (isAll || g.day === day.day) && !hasStarted(g, now)).length;
+  // In the all-games grid, start scrolled to the most recent game that has kicked off.
+  const gridRef = useRef(null);
+  const lastStartedId = (() => { const st = day.games.filter(g => hasStarted(g, now)); return st.length ? st[st.length - 1].id : null; })();
+  useEffect(() => {
+    const box = gridRef.current; if (!box || mode !== "grid") return;
+    const th = lastStartedId ? box.querySelector(`th[data-gid="${lastStartedId}"]`) : null;
+    box.scrollLeft = th ? Math.max(0, th.offsetLeft + th.offsetWidth - box.clientWidth + 12) : 0;
+  }, [mode, selDay, lastStartedId, day.games.length]);
   const cellStyle = st => ({
     background: st === "win" ? "rgba(22,163,74,0.2)" : st === "loss" ? "rgba(220,38,38,0.15)" : st === "push" ? "rgba(202,138,4,0.15)" : "var(--bg3)",
     border: st === "win" ? "2px solid var(--g)" : st === "loss" ? "2px solid var(--red)" : st === "push" ? "2px solid var(--ylw)" : "1px solid var(--bdr)",
@@ -610,19 +622,21 @@ function ViewPicks({ allPicks, users, games, now, currentUser }) {
         <button className={cn("stab", mode === "player" && "on")} onClick={() => setMode("player")}>BY PLAYER</button>
       </div>
 
-      {mode !== "player" && day && <div className="fld"><label className="lbl">Game Day</label><select className="inp" value={day.day} onChange={e => setSelDay(e.target.value)}>
+      {mode !== "player" && day && <div className="fld"><label className="lbl">Games</label><select className="inp" value={day.day} onChange={e => setSelDay(e.target.value)}>
+        <option value="all">All games ({visible.length})</option>
         {days.map(d => <option key={d.day} value={d.day}>{fmtDay(d.day)} ({d.games.length} game{d.games.length > 1 ? "s" : ""})</option>)}
       </select></div>}
       {isCom && mode !== "player" && day && <div className="grid-note">COMMISSIONER VIEW: showing all {day.games.length} games ({day.games.filter(g => hasStarted(g, now)).length} kicked off, {day.games.filter(g => !hasStarted(g, now)).length} still open). Players only see games that have kicked off.</div>}
 
       {mode === "grid" && day && <div className="crd" style={{ padding: 0, overflow: "hidden" }}>
-        <div style={{ overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
-          <table style={{ borderCollapse: "collapse", width: "100%", minWidth: day.games.length * 52 + 130 }}>
+        <div ref={gridRef} style={{ overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
+          <table style={{ borderCollapse: "collapse", width: isAll ? "auto" : "100%", minWidth: day.games.length * 52 + 130 }}>
             <thead>
               <tr style={{ borderBottom: "2px solid var(--bdr)" }}>
                 <th style={{ position: "sticky", left: 0, background: "var(--bg)", zIndex: 2, padding: "8px 8px", textAlign: "left", fontFamily: "var(--fm)", fontSize: 8, color: "var(--t4)", letterSpacing: 1.5, fontWeight: 700, borderRight: "2px solid var(--bdr)", minWidth: 110, maxWidth: 130 }}>PLAYER</th>
-                {day.games.map(g => <th key={g.id} title={`${g.bowl}: ${matchup(g)}`} style={{ padding: "6px 2px", textAlign: "center", borderRight: "1px solid var(--bdr)", width: 48 }}>
+                {day.games.map((g, gi) => <th key={g.id} data-gid={g.id} title={`${g.bowl}: ${matchup(g)}`} style={{ padding: "6px 2px", textAlign: "center", borderRight: "1px solid var(--bdr)", borderLeft: newDay(day.games, gi) && gi > 0 ? "2px solid var(--bdr2)" : undefined, width: 48, minWidth: 48, opacity: hasStarted(g, now) ? 1 : .55 }}>
                   <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1 }}>
+                    <div style={{ fontFamily: "var(--fm)", fontSize: 7, color: "var(--t3)", fontWeight: 700, letterSpacing: .5, height: 10, whiteSpace: "nowrap" }}>{newDay(day.games, gi) ? fmtDayTiny(g.day) : ""}</div>
                     <Logo team={g.away} size={24} />
                     <div style={{ fontFamily: "var(--fm)", fontSize: 6, color: "var(--t5)" }}>vs</div>
                     <Logo team={g.home} size={24} />
@@ -631,13 +645,13 @@ function ViewPicks({ allPicks, users, games, now, currentUser }) {
               </tr>
             </thead>
             <tbody>
-              {players.length === 0 ? <tr><td colSpan={day.games.length + 1}><div className="ey"><p>No players registered yet.</p></div></td></tr> : players.map(([un, ud]) => {
+              {players.length === 0 ? <tr><td colSpan={day.games.length + 1}><div className="ey"><p>No players registered yet.</p></div></td></tr> : players.map(([un, ud, sc]) => {
                 const mine = un === currentUser, pp = allPicks[un] || {};
                 return <tr key={un} style={{ borderBottom: "1px solid var(--bdr)", background: mine ? "#eef2ff" : "transparent" }}>
-                  <td style={{ position: "sticky", left: 0, background: mine ? "#eef2ff" : "#fff", zIndex: 1, padding: "6px 8px", fontWeight: mine ? 800 : 600, fontSize: 10, color: mine ? "var(--blu)" : "var(--t2)", borderRight: "2px solid var(--bdr)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 130 }}>{getUserDisplay(ud)}</td>
+                  <td style={{ position: "sticky", left: 0, background: mine ? "#eef2ff" : "#fff", zIndex: 1, padding: "6px 8px", fontWeight: mine ? 800 : 600, fontSize: 10, color: mine ? "var(--blu)" : "var(--t2)", borderRight: "2px solid var(--bdr)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 130 }}>{getUserDisplay(ud)}<div style={{ fontFamily: "var(--fm)", fontSize: 8, fontWeight: 600, color: "var(--t4)", marginTop: 1 }}>{sc.pts} pts · {sc.w}-{sc.l}-{sc.p}</div></td>
                   {day.games.map(g => {
                     const pk = pp[g.id]; const st = pk && g.results ? g.results[pk] : null;
-                    return <td key={g.id} style={{ padding: "4px 2px", textAlign: "center", borderRight: "1px solid var(--bdr)", verticalAlign: "middle" }}>
+                    return <td key={g.id} style={{ padding: "4px 2px", textAlign: "center", borderRight: "1px solid var(--bdr)", borderLeft: newDay(day.games, day.games.indexOf(g)) && day.games.indexOf(g) > 0 ? "2px solid var(--bdr2)" : undefined, verticalAlign: "middle" }}>
                       <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
                         {(pk === "away" || pk === "home") && <div title={pickLabel(g, pk)} style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 36, height: 36, borderRadius: 6, ...cellStyle(st) }}><Logo team={g[pk]} size={24} /></div>}
                         {(pk === "over" || pk === "under") && <div title={pickLabel(g, pk)} style={{ fontFamily: "var(--fm)", fontSize: 14, fontWeight: 800, width: 36, height: 24, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 4, color: st ? "#fff" : "var(--t3)", background: st === "win" ? "var(--g)" : st === "loss" ? "var(--red)" : st === "push" ? "var(--ylw)" : "var(--bg3)", border: st ? "2px solid " + (st === "win" ? "var(--g)" : st === "loss" ? "var(--red)" : "var(--ylw)") : "1px solid var(--bdr)" }}>{pk === "over" ? "\u2191" : "\u2193"}</div>}
@@ -654,12 +668,13 @@ function ViewPicks({ allPicks, users, games, now, currentUser }) {
         </div>
         <div style={{ padding: "8px 16px", fontFamily: "var(--fm)", fontSize: 9, color: "var(--t4)", textAlign: "center", borderTop: "2px solid var(--bdr)", background: "var(--bg3)", lineHeight: 1.7 }}>
           Logo = team picked against the spread &middot; {"\u2191"} over &middot; {"\u2193"} under &middot; green win, red loss, yellow push{day.games.some(g => g.missLoss) ? " \u00b7 dashed L = no pick, counted as a loss" : ""}
-          {!isCom && hiddenToday > 0 && <><br />{hiddenToday} game{hiddenToday > 1 ? "s" : ""} on this day hidden until kickoff</>}
+          {!isCom && hiddenToday > 0 && <><br />{hiddenToday} game{hiddenToday > 1 ? "s" : ""} {isAll ? "not kicked off yet. Each one appears here at kickoff." : "on this day hidden until kickoff"}</>}
+          {isAll && day.games.length > 5 && <><br />Scroll sideways for earlier games</>}
         </div>
       </div>}
 
-      {mode === "game" && day && day.games.map(g => <div key={g.id} className="crd">
-        <div className="crd-t" style={{ marginBottom: 6 }}>{g.bowl} {g.final ? <span className="bdg bdg-g">FINAL</span> : hasStarted(g, now) ? <span className="bdg bdg-y">{g.state === "in" ? "IN PROGRESS" : "LOCKED"}</span> : <span className="bdg bdg-navy">OPEN</span>}</div>
+      {mode === "game" && day && (isAll ? [...day.games].reverse() : day.games).map(g => <div key={g.id} className="crd">
+        <div className="crd-t" style={{ marginBottom: 6 }}>{g.bowl} {isAll && <span className="gm-when">{fmtDayShort(g.day)}</span>} {g.final ? <span className="bdg bdg-g">FINAL</span> : hasStarted(g, now) ? <span className="bdg bdg-y">{g.state === "in" ? "IN PROGRESS" : "LOCKED"}</span> : <span className="bdg bdg-navy">OPEN</span>}</div>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontWeight: 700, fontSize: 14, marginBottom: 10 }}>
           <Logo team={g.away} size={22} />{g.away.name}{isNum(g.awayScore) ? ` ${g.awayScore}` : ""}<span style={{ color: "var(--t4)", fontFamily: "var(--fm)", fontSize: 10 }}>vs</span><Logo team={g.home} size={22} />{g.home.name}{isNum(g.homeScore) ? ` ${g.homeScore}` : ""}
           <span className="gm-when" style={{ marginLeft: "auto" }}>{favText(g)} · O/U {isNum(g.total) ? g.total : "n/a"}</span>
