@@ -149,7 +149,10 @@ function gradeGame(g, o) {
     }
   }
   // Commissioner's manual result always wins.
-  if (o.ats === "away" || o.ats === "home" || o.ats === "push") {
+  if (o.ats === "both") {
+    // Line dispute: everyone who took either team against the spread gets the win.
+    r.away = "win"; r.home = "win";
+  } else if (o.ats === "away" || o.ats === "home" || o.ats === "push") {
     r.away = o.ats === "push" ? "push" : o.ats === "away" ? "win" : "loss";
     r.home = o.ats === "push" ? "push" : o.ats === "home" ? "win" : "loss";
   }
@@ -161,11 +164,12 @@ function gradeGame(g, o) {
 }
 
 function buildGames(synced, overrides) {
-  const ids = new Set([...BOWLS.map(b => b.id), ...Object.keys(synced || {})]);
+  // Only games listed in src/bowls.js are in the pool. ESPN's postseason feed also carries
+  // other games (FCS playoff rounds, for example), and those are ignored here.
   const out = [];
-  for (const id of ids) {
+  for (const id of BOWLS.map(b => b.id)) {
     const b = BASE[id], s = (synced || {})[id], o = (overrides || {})[id] || {};
-    if (!b && !s) continue;
+    if (!b) continue;
     const date = (s && s.date) || (b && b.date);
     if (!date || isNaN(new Date(date).getTime())) continue;
     const team = side => (s && s[side] && s[side].id ? s[side] : (b && b[side]) || TBD_TEAM);
@@ -215,10 +219,31 @@ function buildGames(synced, overrides) {
     }
     g.results = gradeGame(g, o);
     g.manualResult = !!(o.ats || o.ou);
+    g.missLoss = !!o.missLoss; // commissioner setting: a missed pick on this game is charged as a loss, not a missed game
     out.push(g);
   }
   return out.sort((a, b) => a.kick - b.kick || a.id.localeCompare(b.id));
 }
+
+// Each player's picks are stored as { [gameId]: side }. Alongside them, under "_meta", the site
+// keeps when each pick was last set and the line that was showing at that moment, so a
+// line dispute can be settled later: { _meta: { [gameId]: { at, spread, total, final, by? } } }.
+function pickStamp(g) { return { at: Date.now(), spread: isNum(g.spread) ? g.spread : null, total: isNum(g.total) ? g.total : null, final: !!g.lineFinal }; }
+function withPick(picks, gid, side, stamp) {
+  const next = { ...(picks || {}) };
+  const meta = { ...(next._meta || {}) };
+  if (side) { next[gid] = side; meta[gid] = stamp; } else { delete next[gid]; delete meta[gid]; }
+  if (Object.keys(meta).length) next._meta = meta; else delete next._meta;
+  return next;
+}
+function pickMeta(picks, gid) { return (picks && picks._meta && picks._meta[gid]) || null; }
+function lineAsText(g, spread, total) {
+  const sp = !isNum(spread) ? "no spread" : spread === 0 ? "pick'em" : `${(spread < 0 ? g.home : g.away).abbr || (spread < 0 ? g.home : g.away).name} -${Math.abs(spread)}`;
+  return `${sp}, O/U ${isNum(total) ? total : "n/a"}`;
+}
+
+// True when a player with no pick on this game is charged a loss (see g.missLoss) instead of a missed game.
+const autoLoss = (g, pick) => !pick && !!g.missLoss && (g.final || !!g.results);
 
 const hasStarted = (g, now) => now >= g.kick || g.state !== "pre" || g.final;
 const hasLine = g => isNum(g.spread) || isNum(g.total);
@@ -475,7 +500,9 @@ function GameCard({ g, pick, onPick, now, tally }) {
       {!g.teamsSet && g.note && <div className="gm-note" style={{ marginTop: 0 }}>{g.note}. Picks open once both teams and a line are posted.</div>}
       {started && inPool(g) && (pick
         ? <div className="gm-res"><span>Your pick: {pickLabel(g, pick)}</span><ResultBadge st={res} /></div>
-        : <div className="gm-res none"><span>No pick made</span><span className="rb rl">MISSED</span></div>)}
+        : autoLoss(g, pick)
+          ? <div className="gm-res none"><span>No pick made. Counted as a loss, still eligible for last place.</span><span className="rb rl">LOSS</span></div>
+          : <div className="gm-res none"><span>No pick made</span><span className="rb rl">MISSED</span></div>)}
       <div className="gm-foot">
         <span className="gm-tags">
           {g.excluded ? <span className="ln-tag ln-none">NOT PART OF THE POOL</span> : started ? <span className="ln-tag ln-none">{status}</span> : <LineTag g={g} now={now} />}
@@ -495,7 +522,7 @@ function MakePicks({ games, myPicks, allPicks, onPick, saveState, now }) {
   const openGames = live.filter(g => inPool(g) && !hasStarted(g, now));
   const picked = openGames.filter(g => myPicks[g.id]).length;
   const todo = openGames.length - picked;
-  const missed = live.filter(g => inPool(g) && hasStarted(g, now) && !myPicks[g.id]);
+  const missed = live.filter(g => inPool(g) && hasStarted(g, now) && !myPicks[g.id] && !g.missLoss);
   const shown = flt === "all" ? games : flt === "todo" ? openGames.filter(g => !myPicks[g.id]) : live.filter(g => !hasStarted(g, now));
   const days = groupByDay(shown);
   const pct = openGames.length ? (picked / openGames.length) * 100 : 0;
@@ -549,7 +576,7 @@ function MakePicks({ games, myPicks, allPicks, onPick, saveState, now }) {
 // ─── The Board (everyone's picks, visible once a game kicks off) ─────────────
 function scoreOf(picks, games) {
   let w = 0, l = 0, p = 0;
-  for (const g of games) { const pk = (picks || {})[g.id]; const r = pk && g.results ? g.results[pk] : null; if (r === "win") w++; else if (r === "loss") l++; else if (r === "push") p++; }
+  for (const g of games) { const pk = (picks || {})[g.id]; const r = autoLoss(g, pk) ? "loss" : pk && g.results ? g.results[pk] : null; if (r === "win") w++; else if (r === "loss") l++; else if (r === "push") p++; }
   return { w, l, p, pts: w + p * .5 };
 }
 
@@ -614,7 +641,9 @@ function ViewPicks({ allPicks, users, games, now, currentUser }) {
                       <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
                         {(pk === "away" || pk === "home") && <div title={pickLabel(g, pk)} style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 36, height: 36, borderRadius: 6, ...cellStyle(st) }}><Logo team={g[pk]} size={24} /></div>}
                         {(pk === "over" || pk === "under") && <div title={pickLabel(g, pk)} style={{ fontFamily: "var(--fm)", fontSize: 14, fontWeight: 800, width: 36, height: 24, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 4, color: st ? "#fff" : "var(--t3)", background: st === "win" ? "var(--g)" : st === "loss" ? "var(--red)" : st === "push" ? "var(--ylw)" : "var(--bg3)", border: st ? "2px solid " + (st === "win" ? "var(--g)" : st === "loss" ? "var(--red)" : "var(--ylw)") : "1px solid var(--bdr)" }}>{pk === "over" ? "\u2191" : "\u2193"}</div>}
-                        {!pk && <span style={{ color: "var(--t5)", fontSize: 10 }}>{"\u2013"}</span>}
+                        {!pk && (autoLoss(g, pk)
+                          ? <div title="No pick. Counted as a loss." style={{ fontFamily: "var(--fm)", fontSize: 10, fontWeight: 800, width: 36, height: 24, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 4, color: "var(--red)", background: "rgba(220,38,38,0.08)", border: "1px dashed var(--red)" }}>L</div>
+                          : <span style={{ color: "var(--t5)", fontSize: 10 }}>{"\u2013"}</span>)}
                       </div>
                     </td>;
                   })}
@@ -624,7 +653,7 @@ function ViewPicks({ allPicks, users, games, now, currentUser }) {
           </table>
         </div>
         <div style={{ padding: "8px 16px", fontFamily: "var(--fm)", fontSize: 9, color: "var(--t4)", textAlign: "center", borderTop: "2px solid var(--bdr)", background: "var(--bg3)", lineHeight: 1.7 }}>
-          Logo = team picked against the spread &middot; {"\u2191"} over &middot; {"\u2193"} under &middot; green win, red loss, yellow push
+          Logo = team picked against the spread &middot; {"\u2191"} over &middot; {"\u2193"} under &middot; green win, red loss, yellow push{day.games.some(g => g.missLoss) ? " \u00b7 dashed L = no pick, counted as a loss" : ""}
           {!isCom && hiddenToday > 0 && <><br />{hiddenToday} game{hiddenToday > 1 ? "s" : ""} on this day hidden until kickoff</>}
         </div>
       </div>}
@@ -643,7 +672,7 @@ function ViewPicks({ allPicks, users, games, now, currentUser }) {
             <div className="bd-names">{who.length ? who.map(([, ud]) => getUserDisplay(ud)).join(", ") : "Nobody"}</div>
           </div>;
         })}
-        {(() => { const none = players.filter(([un]) => !(allPicks[un] || {})[g.id]); return none.length ? <div className="bd-row"><div className="bd-lbl" style={{ color: "var(--red)" }}>No pick <span className="bd-ct">({none.length})</span></div><div className="bd-names">{none.map(([, ud]) => getUserDisplay(ud)).join(", ")}</div></div> : null; })()}
+        {(() => { const none = players.filter(([un]) => !(allPicks[un] || {})[g.id]); return none.length ? <div className="bd-row"><div className="bd-lbl" style={{ color: "var(--red)" }}>No pick{g.missLoss ? ", counted as a loss" : ""} <span className="bd-ct">({none.length})</span>{autoLoss(g, null) && <ResultBadge st="loss" />}</div><div className="bd-names">{none.map(([, ud]) => getUserDisplay(ud)).join(", ")}</div></div> : null; })()}
       </div>)}
 
       {mode === "player" && <>
@@ -653,8 +682,8 @@ function ViewPicks({ allPicks, users, games, now, currentUser }) {
           {[...visible].reverse().map(g => {
             const pick = (allPicks[sp] || {})[g.id]; const st = pick && g.results ? g.results[pick] : null; const started = hasStarted(g, now);
             return <div key={g.id} className="hi"><div><div style={{ fontFamily: "var(--fm)", fontSize: 9, color: "var(--t5)" }}>{g.bowl}: {matchup(g)}</div>
-              <div style={{ fontSize: 13, marginTop: 3, display: "flex", alignItems: "center", gap: 7 }}>{pick ? <><Logo team={pick === "home" ? g.home : g.away} size={18} />{pickLabel(g, pick)}</> : <span style={{ color: started ? "var(--red)" : "var(--t4)" }}>No pick{started ? "" : " yet"}</span>}</div></div>
-              {pick ? (started ? <ResultBadge st={st} /> : <span className="rb rq">UPCOMING</span>) : started ? <span className="rb rl">MISSED</span> : null}</div>;
+              <div style={{ fontSize: 13, marginTop: 3, display: "flex", alignItems: "center", gap: 7 }}>{pick ? <><Logo team={pick === "home" ? g.home : g.away} size={18} />{pickLabel(g, pick)}</> : <span style={{ color: started ? "var(--red)" : "var(--t4)" }}>No pick{started ? (autoLoss(g, pick) ? ", counted as a loss" : "") : " yet"}</span>}</div></div>
+              {pick ? (started ? <ResultBadge st={st} /> : <span className="rb rq">UPCOMING</span>) : started ? (autoLoss(g, pick) ? <ResultBadge st="loss" /> : <span className="rb rl">MISSED</span>) : null}</div>;
           })}
         </div> : <div style={{ color: "var(--t5)", fontSize: 12, textAlign: "center", padding: 24, fontFamily: "var(--fm)" }}>Select a player to view their picks</div>}
       </>}
@@ -684,7 +713,7 @@ function Standings({ allPicks, users, games, now, currentUser }) {
   let groupW = 0, groupL = 0, groupP = 0;
   const st = players.map(([un, ud]) => {
     const up = allPicks[un] || {}; const { w, l, p, pts } = scoreOf(up, started);
-    const made = started.filter(g => up[g.id]).length;
+    const made = started.filter(g => up[g.id] || g.missLoss).length; // a forgiven miss still counts as a pick made
     groupW += w; groupL += l; groupP += p;
     return { un, ud, pts, w, l, p, graded: w + l + p, missed: started.length - made, full: made >= started.length };
   }).sort((a, b) => b.pts - a.pts || b.w - a.w || a.l - b.l);
@@ -787,7 +816,7 @@ function History({ games, myPicks, now }) {
   return (<div className="an"><div className="st">MY PICK HISTORY</div>
     {days.length === 0 ? <div className="ey"><p>No picks yet. Head to Picks to get started.</p></div> : days.map(d => {
       let rw = 0, rl = 0, rp = 0, miss = 0;
-      d.games.forEach(g => { const pk = myPicks[g.id]; if (!pk) { miss++; return; } const r = g.results && g.results[pk]; if (r === "win") rw++; else if (r === "loss") rl++; else if (r === "push") rp++; });
+      d.games.forEach(g => { const pk = myPicks[g.id]; if (autoLoss(g, pk)) { rl++; return; } if (!pk) { miss++; return; } const r = g.results && g.results[pk]; if (r === "win") rw++; else if (r === "loss") rl++; else if (r === "push") rp++; });
       return <div key={d.day} className="crd" style={{ marginBottom: 14 }}>
         <div className="crd-t">{fmtDay(d.day)}
           {(rw + rl + rp > 0) && <span className="bdg bdg-g">{rw}-{rl}-{rp}</span>}
@@ -796,8 +825,8 @@ function History({ games, myPicks, now }) {
         {d.games.map(g => {
           const pick = myPicks[g.id]; const started = hasStarted(g, now); const st = pick && g.results ? g.results[pick] : null;
           return <div key={g.id} className="hi"><div><div style={{ fontFamily: "var(--fm)", fontSize: 9, color: "var(--t5)" }}>{g.bowl}: {matchup(g)}{g.final && isNum(g.awayScore) ? ` (${g.awayScore}-${g.homeScore})` : ""}</div>
-            <div style={{ fontSize: 13, marginTop: 3, display: "flex", alignItems: "center", gap: 7 }}>{pick ? <><Logo team={pick === "home" ? g.home : g.away} size={18} />{pickLabel(g, pick)}{!started && !g.lineFinal && <span className="ln-tag ln-float">LINE NOT FINAL</span>}</> : <span style={{ color: "var(--red)" }}>No pick made</span>}</div></div>
-            {pick ? (started ? <ResultBadge st={st} /> : <span className="rb rq">UPCOMING</span>) : <span className="rb rl">MISSED</span>}</div>;
+            <div style={{ fontSize: 13, marginTop: 3, display: "flex", alignItems: "center", gap: 7 }}>{pick ? <><Logo team={pick === "home" ? g.home : g.away} size={18} />{pickLabel(g, pick)}{!started && !g.lineFinal && <span className="ln-tag ln-float">LINE NOT FINAL</span>}</> : <span style={{ color: "var(--red)" }}>No pick made{autoLoss(g, pick) ? ". Counted as a loss, still eligible for last place." : ""}</span>}</div></div>
+            {pick ? (started ? <ResultBadge st={st} /> : <span className="rb rq">UPCOMING</span>) : autoLoss(g, pick) ? <ResultBadge st="loss" /> : <span className="rb rl">MISSED</span>}</div>;
         })}
       </div>;
     })}
@@ -834,7 +863,7 @@ function GameAdmin({ g, ov, saveOv, now }) {
     : `${favText(g)}, O/U ${g.total} · ${g.provider || "ESPN"}${g.lineFinal ? ", FINAL" : `, moves until ${fmtWhen(g.lockAt)}`}`;
   const res = g.results;
   const resDesc = res
-    ? [res.away ? (res.away === "push" ? "Spread: push" : `${(res.away === "win" ? g.away : g.home).name} covered`) : null, res.over ? (res.over === "push" ? "Total: push" : res.over === "win" ? "Over hit" : "Under hit") : null].filter(Boolean).join(" · ")
+    ? [res.away ? (res.away === "win" && res.home === "win" ? "Both teams count as a win" : res.away === "push" ? "Spread: push" : `${(res.away === "win" ? g.away : g.home).name} covered`) : null, res.over ? (res.over === "push" ? "Total: push" : res.over === "win" ? "Over hit" : "Under hit") : null].filter(Boolean).join(" · ")
     : started ? "Not graded yet" : "Not played yet";
   const lineMissing = !g.excluded && g.teamsSet && now >= g.lockAt && !g.lineFinal;
 
@@ -843,6 +872,7 @@ function GameAdmin({ g, ov, saveOv, now }) {
       <div className="adm-h">
         <Logo team={g.away} size={22} /><span className="adm-t">{g.away.name} at {g.home.name}</span><Logo team={g.home} size={22} />
         {g.excluded && <span className="bdg bdg-r">EXCLUDED</span>}
+        {g.missLoss && <span className="bdg bdg-y">MISSED PICKS = LOSS</span>}
         {res ? <span className="bdg bdg-g">GRADED{g.manualResult ? " BY HAND" : ""}</span> : started && inPool(g) ? <span className="bdg bdg-y">NEEDS GRADE</span> : null}
         {lineMissing && !g.final && <span className="bdg bdg-r">LINE NOT LOCKED</span>}
         {g.called && !g.excluded && <span className="bdg bdg-r">CANCELED OR POSTPONED</span>}
@@ -865,12 +895,13 @@ function GameAdmin({ g, ov, saveOv, now }) {
       </div>
       <div className="adm-g2">
         <div><label className="lbl">Spread result</label><select className="gs" value={ov.ats || ""} onChange={e => saveOv(g.id, { ats: e.target.value || null }, "Spread result saved")}>
-          <option value="">Auto (from score and line)</option><option value="away">{g.away.name} covered</option><option value="home">{g.home.name} covered</option><option value="push">Push</option></select></div>
+          <option value="">Auto (from score and line)</option><option value="away">{g.away.name} covered</option><option value="home">{g.home.name} covered</option><option value="push">Push</option><option value="both">Both teams win (line dispute)</option></select></div>
         <div><label className="lbl">Total result</label><select className="gs" value={ov.ou || ""} onChange={e => saveOv(g.id, { ou: e.target.value || null }, "Total result saved")}>
           <option value="">Auto (from score and line)</option><option value="over">Over hit</option><option value="under">Under hit</option><option value="push">Push</option></select></div>
       </div>
       {msg && <div className="lerr" style={{ marginBottom: 10 }}>{msg}</div>}
       <button className="btn btn-gh btn-sm" onClick={() => saveOv(g.id, { excluded: g.excluded ? null : true }, g.excluded ? "Game added back to the pool" : "Game removed from the pool")}>{g.excluded ? "ADD BACK TO POOL" : "EXCLUDE FROM POOL"}</button>
+      {" "}<button className="btn btn-gh btn-sm" title="Players with no pick on this game get a loss instead of a missed game, so they stay eligible for last place" onClick={() => saveOv(g.id, { missLoss: g.missLoss ? null : true }, g.missLoss ? "Missed picks count as missed again" : "Missed picks on this game now count as a loss")}>{g.missLoss ? "STOP COUNTING MISSED PICKS AS A LOSS" : "COUNT MISSED PICKS AS A LOSS"}</button>
     </div>
   );
 }
@@ -940,8 +971,8 @@ function Commish({ games, overrides, setOverrides, allPicks, setAllPicks, users,
     showToast("User removed");
   };
   const editUserPick = async (un, gid, val) => {
-    const fresh = (await S.getShared(K.picks(un))) || {};
-    if (val === "") delete fresh[gid]; else fresh[gid] = val;
+    const g = games.find(x => x.id === gid);
+    const fresh = withPick((await S.getShared(K.picks(un))) || {}, gid, val === "" ? null : val, { ...(g ? pickStamp(g) : { at: Date.now() }), by: COMMISSIONER_USER });
     await S.setShared(K.picks(un), fresh);
     setAllPicks(ap => ({ ...ap, [un]: fresh }));
     showToast("Pick updated");
@@ -1081,7 +1112,9 @@ function Commish({ games, overrides, setOverrides, allPicks, setAllPicks, users,
                 <Logo team={g.away} size={20} /><span style={{ fontWeight: 700, fontSize: 12 }}>{matchup(g)}</span><Logo team={g.home} size={20} />
                 <span style={{ fontFamily: "var(--fm)", fontSize: 10, color: "var(--t4)", marginLeft: "auto" }}>{favText(g)} / O/U {isNum(g.total) ? g.total : "n/a"}</span></div>
               <select className="inp" style={{ fontSize: 12 }} value={(allPicks[editUser] || {})[g.id] || ""} onChange={e => editUserPick(editUser, g.id, e.target.value)}>
-                <option value="">No pick</option>{SIDES.filter(sd => sideOpen(g, sd)).map(sd => <option key={sd} value={sd}>{pickLabel(g, sd)}</option>)}</select></div>)}
+                <option value="">No pick</option>{SIDES.filter(sd => sideOpen(g, sd)).map(sd => <option key={sd} value={sd}>{pickLabel(g, sd)}</option>)}</select>
+              {(() => { const pk = (allPicks[editUser] || {})[g.id], m = pickMeta(allPicks[editUser], g.id); if (!pk) return null;
+                return <div className="adm-s" style={{ margin: "6px 0 0" }}>{m ? <>{m.by ? "Set by commissioner" : "Picked"} {fmtWhen(m.at)} · line showing then: {lineAsText(g, m.spread, m.total)}{m.final ? " (final)" : " (not final yet)"}</> : "Pick time not recorded (made before Dec 18)"}</div>; })()}</div>)}
         </div>
       </> : <div className="ey"><p>Select a player above to view and edit their picks.</p></div>}
     </>}
@@ -1176,14 +1209,14 @@ export default function App() {
     if (hasStarted(g, Date.now())) { showToast("That game has kicked off. Picks are locked."); return; }
     if (!inPool(g) || !sideOpen(g, side)) return;
     const removing = myPicksRef.current[g.id] === side;
-    const next = { ...myPicksRef.current }; if (removing) delete next[g.id]; else next[g.id] = side;
+    const stamp = pickStamp(g);
+    const next = withPick(myPicksRef.current, g.id, removing ? null : side, stamp);
     myPicksRef.current = next; writeSeq.current++; pending.current++;
     setAllPicks(ap => ({ ...ap, [user]: next })); setSaveState("saving");
     queue.current = queue.current.then(async () => {
       let ok = false;
       try {
-        const fresh = (await S.getShared(K.picks(user))) || {};
-        if (removing) delete fresh[g.id]; else fresh[g.id] = side;
+        const fresh = withPick((await S.getShared(K.picks(user))) || {}, g.id, removing ? null : side, stamp);
         ok = await S.setShared(K.picks(user), fresh);
       } catch { ok = false; }
       pending.current--; writeSeq.current++;
@@ -1227,4 +1260,4 @@ export default function App() {
 }
 
 // Exposed for tests.
-export { buildGames, gradeGame, lineLockAt, dayKey, pickLabel, hasStarted, inPool };
+export { buildGames, gradeGame, lineLockAt, dayKey, pickLabel, hasStarted, inPool, withPick, pickMeta, tallyPicks, scoreOf, autoLoss };
